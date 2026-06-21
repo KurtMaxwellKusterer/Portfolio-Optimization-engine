@@ -32,27 +32,98 @@ st.markdown("""
 
 # ─── Stock universe ───────────────────────────────────────────────────────────
 UNIVERSE = {
+    "📊 Indices & ETFs": {
+        "SPY":  "S&P 500 (SPY)",
+        "QQQ":  "NASDAQ 100 (QQQ)",
+        "DIA":  "Dow Jones (DIA)",
+        "IWM":  "Russell 2000 — Small Caps (IWM)",
+        "VTI":  "Total US Market (VTI)",
+        "VEA":  "Developed Markets ex-US (VEA)",
+        "VWO":  "Emerging Markets (VWO)",
+        "GLD":  "Gold (GLD)",
+        "TLT":  "US Long-Term Bonds (TLT)",
+        "AGG":  "US Total Bond Market (AGG)",
+        "VNQ":  "Real Estate / REITs (VNQ)",
+        "XLE":  "Energy Sector ETF (XLE)",
+        "XLK":  "Technology Sector ETF (XLK)",
+        "XLF":  "Financial Sector ETF (XLF)",
+    },
     "💻 Technology": {
-        "AAPL": "Apple", "MSFT": "Microsoft", "GOOGL": "Alphabet (Google)",
-        "NVDA": "NVIDIA", "META": "Meta (Facebook)", "AMZN": "Amazon",
-        "TSLA": "Tesla", "AMD": "AMD", "CRM": "Salesforce", "INTC": "Intel",
+        "AAPL":  "Apple",
+        "MSFT":  "Microsoft",
+        "GOOGL": "Alphabet (Google)",
+        "NVDA":  "NVIDIA",
+        "META":  "Meta (Facebook)",
+        "AMZN":  "Amazon",
+        "TSLA":  "Tesla",
+        "AMD":   "AMD",
+        "CRM":   "Salesforce",
+        "INTC":  "Intel",
+        "NFLX":  "Netflix",
+        "ORCL":  "Oracle",
+        "ADBE":  "Adobe",
+        "QCOM":  "Qualcomm",
+        "NOW":   "ServiceNow",
+    },
+    "🚀 Innovation & Space": {
+        "SPCX":  "SpaceX",
+        "RKLB":  "Rocket Lab",
+        "LUNR":  "Intuitive Machines (lunar logistics)",
+        "PLTR":  "Palantir (AI & defence data)",
+        "SNOW":  "Snowflake (cloud data)",
+        "COIN":  "Coinbase (crypto exchange)",
+        "SHOP":  "Shopify (e-commerce)",
+        "UBER":  "Uber",
+        "ABNB":  "Airbnb",
+        "SPOT":  "Spotify",
+        "SQ":    "Block (formerly Square)",
+        "PYPL":  "PayPal",
+        "HOOD":  "Robinhood",
     },
     "🏦 Finance": {
-        "JPM": "JPMorgan Chase", "BAC": "Bank of America", "GS": "Goldman Sachs",
-        "MS": "Morgan Stanley", "V": "Visa", "MA": "Mastercard",
+        "JPM":   "JPMorgan Chase",
+        "BAC":   "Bank of America",
+        "GS":    "Goldman Sachs",
+        "MS":    "Morgan Stanley",
+        "V":     "Visa",
+        "MA":    "Mastercard",
         "BRK-B": "Berkshire Hathaway",
+        "AXP":   "American Express",
+        "BLK":   "BlackRock",
+        "SCHW":  "Charles Schwab",
     },
     "🏥 Healthcare": {
-        "JNJ": "Johnson & Johnson", "PFE": "Pfizer", "UNH": "UnitedHealth",
-        "LLY": "Eli Lilly", "MRK": "Merck", "ABBV": "AbbVie",
+        "JNJ":  "Johnson & Johnson",
+        "PFE":  "Pfizer",
+        "UNH":  "UnitedHealth",
+        "LLY":  "Eli Lilly",
+        "MRK":  "Merck",
+        "ABBV": "AbbVie",
+        "BMY":  "Bristol-Myers Squibb",
+        "AMGN": "Amgen",
+        "GILD": "Gilead Sciences",
     },
     "⛽ Energy": {
-        "XOM": "ExxonMobil", "CVX": "Chevron", "COP": "ConocoPhillips",
+        "XOM": "ExxonMobil",
+        "CVX": "Chevron",
+        "COP": "ConocoPhillips",
         "SLB": "SLB (Schlumberger)",
+        "NEE": "NextEra Energy (renewables)",
+        "ENPH": "Enphase Energy (solar)",
+        "FSLR": "First Solar",
     },
     "🛒 Consumer": {
-        "KO": "Coca-Cola", "PEP": "PepsiCo", "MCD": "McDonald's",
-        "NKE": "Nike", "WMT": "Walmart", "COST": "Costco", "SBUX": "Starbucks",
+        "KO":   "Coca-Cola",
+        "PEP":  "PepsiCo",
+        "MCD":  "McDonald's",
+        "NKE":  "Nike",
+        "WMT":  "Walmart",
+        "COST": "Costco",
+        "SBUX": "Starbucks",
+        "TGT":  "Target",
+        "HD":   "Home Depot",
+        "LOW":  "Lowe's",
+        "LVMUY": "LVMH (luxury goods)",
     },
 }
 
@@ -195,12 +266,18 @@ def bl_optimize(prices: pd.DataFrame, mkt_caps: dict, risk_aversion: float) -> d
     pi = risk_aversion * sigma @ w_mkt
 
     # 4 · Momentum views — 12-month minus 1-month (standard cross-sectional signal)
-    lb12 = min(252, T - 22)
-    lb1  = min(21,  T - 2)
-    mom  = np.array([
-        prices[t].iloc[-lb1] / prices[t].iloc[-lb12] - 1
-        for t in tickers
-    ])
+    # Guard per-ticker: newly listed stocks may have fewer rows than the lookback window
+    def _momentum(series: pd.Series) -> float:
+        n_rows = len(series)
+        if n_rows < 5:          # too little history — treat as neutral
+            return 0.0
+        l1  = min(21,  n_rows - 2)
+        l12 = min(252, n_rows - 2)
+        p1  = series.iloc[-l1]
+        p12 = series.iloc[-l12]
+        return float(p1 / p12 - 1) if p12 != 0 else 0.0
+
+    mom = np.array([_momentum(prices[t]) for t in tickers])
     mom_z = (mom - mom.mean()) / (mom.std() + 1e-9)   # z-score
 
     # Absolute view per stock: equilibrium ± momentum tilt (±2 % per σ)
